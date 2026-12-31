@@ -1,0 +1,116 @@
+name: siteproof
+x-backend: &backend
+  image: siteproof-backend:phase0
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  environment:
+    DATABASE_URL: postgresql+psycopg://siteproof:siteproof@postgres:5432/siteproof
+    REDIS_URL: redis://redis:6379/0
+
+x-minio: &minio
+  image: siteproof-minio:phase0
+  build:
+    context: ./infra/minio
+
+services:
+  postgres:
+    image: postgres:17.5-bookworm@sha256:fbcea1bd13b6a882cd6caa6b58db3ae5c102efe50ec625b3e2a5cbc50db5bfe4
+    environment:
+      POSTGRES_USER: siteproof
+      POSTGRES_PASSWORD: siteproof
+      POSTGRES_DB: siteproof
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "siteproof", "-d", "siteproof"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7.4.3-alpine@sha256:f773b35a95e170d92dd4214a3ec4859b1b7960bf56896ae687646d695f311187
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  minio:
+    <<: *minio
+    environment:
+      MINIO_ROOT_USER: siteproof
+      MINIO_ROOT_PASSWORD: siteproof-local-only
+    volumes:
+      - object-data:/data
+
+  minio-init:
+    <<: *minio
+    depends_on:
+      minio:
+        condition: service_started
+    volumes:
+      - ./infra/minio/init.sh:/init.sh:ro
+    entrypoint: ["/bin/sh", "/init.sh"]
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  capture-worker:
+    <<: *backend
+    command: ["rq", "worker", "--url", "redis://redis:6379/0", "capture"]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  analysis-worker:
+    <<: *backend
+    command: ["rq", "worker", "--url", "redis://redis:6379/0", "analysis"]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  fixtures:
+    image: nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./fixtures:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/pairs.json"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pg-data:
+  object-data:

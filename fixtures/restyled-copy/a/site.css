@@ -1,0 +1,3 @@
+:root { --waterline: #205979; }
+.station, .ledger { color: var(--waterline); padding: 1rem; }
+#summary { border: 2px solid #bfdbc8; font-family: Georgia, serif; }

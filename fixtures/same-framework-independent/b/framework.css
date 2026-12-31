@@ -1,0 +1,3 @@
+/* FixtureKit 1.0.0 | Synthetic shared baseline */
+.fk-flow > * + * { margin-block-start: 1rem; }
+.fk-panel { padding: 1rem; }

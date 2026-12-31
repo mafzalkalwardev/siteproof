@@ -1,0 +1,27 @@
+[
+  {
+    "id": "identical-copy",
+    "overall": "very high"
+  },
+  {
+    "id": "minified-js-reformatted-css",
+    "minimum": "high"
+  },
+  {
+    "id": "restyled-copy",
+    "categories": {
+      "html": "high",
+      "javascript": "high",
+      "text": "low",
+      "assets": "low"
+    }
+  },
+  {
+    "id": "same-framework-independent",
+    "overall": "low"
+  },
+  {
+    "id": "unrelated",
+    "overall": "low"
+  }
+]
